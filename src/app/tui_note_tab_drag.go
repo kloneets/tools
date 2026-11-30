@@ -17,10 +17,16 @@ type noteTabGesture struct {
 	suppress  bool
 }
 
-func (a *terminalApp) cancelNoteTabGesture() {
-	if a.noteTabGesture.source != nil {
+func (a *terminalApp) cancelNoteTabGesture() bool {
+	g := a.noteTabGesture
+	changed := false
+	if g.workspace != nil {
+		changed = g.workspace.ClearTabDragPreview()
+	}
+	if g.source != nil {
 		a.noteTabGesture = noteTabGesture{suppress: true}
 	}
+	return changed
 }
 
 func (a *terminalApp) noteTabGestureContext() bool {
@@ -45,25 +51,29 @@ func (a *terminalApp) noteTabSourceIndex() int {
 	return -1
 }
 
-func (a *terminalApp) validateNoteTabGesture() {
+func (a *terminalApp) validateNoteTabGesture() bool {
 	g := &a.noteTabGesture
 	if g.source == nil {
-		return
+		return false
 	}
 	if !a.noteTabGestureContext() || a.notes != g.workspace {
-		a.cancelNoteTabGesture()
-		return
+		return a.cancelNoteTabGesture()
 	}
 	x, y, width, height := a.editor.GetInnerRect()
 	if g.rect != [4]int{x, y, width, height} || a.noteTabSourceIndex() < 0 {
-		a.cancelNoteTabGesture()
+		return a.cancelNoteTabGesture()
 	}
+	return false
 }
 
 func (a *terminalApp) handleNoteTabGesture(event *tcell.EventMouse, action tview.MouseAction) bool {
-	a.validateNoteTabGesture()
+	if a.validateNoteTabGesture() {
+		a.refresh()
+	}
 	if action == tview.MouseLeftDown {
-		a.cancelNoteTabGesture()
+		if a.cancelNoteTabGesture() {
+			a.refresh()
+		}
 		a.noteTabGesture = noteTabGesture{}
 		if !a.noteTabGestureContext() {
 			return false
@@ -99,28 +109,35 @@ func (a *terminalApp) handleNoteTabGesture(event *tcell.EventMouse, action tview
 	}
 	switch action {
 	case tview.MouseMove:
-		if g.moved && onRow {
-			switch a.notes.TabBarControlAtColumn(x - ex) {
-			case "previous":
-				a.notes.ScrollTabs(-1)
-			case "next":
-				a.notes.ScrollTabs(1)
+		if g.moved {
+			var target *notes.Editor
+			if onRow {
+				if index, ok := a.notes.TabLabelIndexAtColumn(x - ex); ok {
+					target = a.notes.Tabs[index]
+				}
+				switch a.notes.TabBarControlAtColumn(x - ex) {
+				case "previous":
+					a.notes.ScrollTabs(-1)
+				case "next":
+					a.notes.ScrollTabs(1)
+				}
 			}
+			a.notes.SetTabDragPreview(g.source, target)
 			a.refresh()
 		}
 		return true
 	case tview.MouseLeftUp, tview.MouseLeftClick, tview.MouseLeftDoubleClick:
 		source, moved := a.noteTabSourceIndex(), g.moved
 		target, valid := a.notes.TabLabelIndexAtColumn(x - ex)
-		a.noteTabGesture = noteTabGesture{suppress: true}
+		a.cancelNoteTabGesture()
 		if onRow && valid && source >= 0 {
 			if moved {
 				a.notes.MoveTab(source, target)
 			} else {
 				a.notes.SelectTab(source)
 			}
-			a.refresh()
 		}
+		a.refresh()
 		return true
 	default:
 		// No editor selection, wheel, or unrelated tab action may run mid-gesture.

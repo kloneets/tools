@@ -2,9 +2,11 @@ package app
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/kloneets/tools/src/helpers"
 	"github.com/kloneets/tools/src/notes"
 	"github.com/kloneets/tools/src/settings"
 	"github.com/rivo/tview"
@@ -137,13 +139,18 @@ func TestNoteTabDragHoverScrollAndInvalidDrop(t *testing.T) {
 }
 
 func TestNoteTabDragContextCancellation(t *testing.T) {
-	for _, context := range []string{"keyboard", "escape prefix", "view", "help", "picker", "browser", "modal", "geometry", "source"} {
+	for _, context := range []string{"keyboard", "escape prefix", "view", "help", "picker", "browser", "modal", "geometry", "source", "workspace", "new down"} {
 		t.Run(context, func(t *testing.T) {
 			a := dragTabsApp(t, 90)
 			source, target := dragTabColumn(t, a, 0), dragTabColumn(t, a, 2)
 			first := a.notes.Tabs[0]
+			owner := a.notes
+			baseline := owner.TabsText(90)
 			sendTabMouse(t, a, source, 0, tview.MouseLeftDown)
 			sendTabMouse(t, a, target, 0, tview.MouseMove)
+			if !strings.Contains(owner.TabsText(90), helpers.ANSIRoleSearch) {
+				t.Fatal("fixture missing preview before cancellation")
+			}
 			switch context {
 			case "keyboard":
 				a.captureInput(tcell.NewEventKey(tcell.KeyRune, 'h', 0))
@@ -167,6 +174,11 @@ func TestNoteTabDragContextCancellation(t *testing.T) {
 				a.editor.SetRect(10, 4, 92, 12)
 			case "source":
 				a.notes.Tabs = a.notes.Tabs[1:]
+			case "workspace":
+				a.notes = &notes.Workspace{Tabs: append([]*notes.Editor(nil), owner.Tabs...)}
+			case "new down":
+				sendTabMouse(t, a, source, 0, tview.MouseLeftDown)
+				sendTabMouse(t, a, source, 0, tview.MouseLeftUp)
 			}
 			sendTabMouse(t, a, target, 0, tview.MouseLeftUp)
 			sendTabMouse(t, a, target, 0, tview.MouseLeftClick)
@@ -175,6 +187,12 @@ func TestNoteTabDragContextCancellation(t *testing.T) {
 			}
 			if a.noteTabGesture.source != nil {
 				t.Fatal("gesture survived cancellation")
+			}
+			if strings.Contains(owner.TabsText(90), helpers.ANSIRoleSearch) {
+				t.Fatal("cancel retained preview in original workspace")
+			}
+			if context != "source" && owner.TabsText(90) != baseline {
+				t.Fatal("cancel retained dimming in original workspace")
 			}
 		})
 	}
@@ -220,4 +238,117 @@ func TestNoteTabDragNativeReleaseMoveCommitsBeforeNilUp(t *testing.T) {
 	if event != nil || a.notes.Tabs[2] != source || a.noteTabGesture.source != nil {
 		t.Fatal("native release move failed to commit before consumed/nil LeftUp")
 	}
+}
+
+func TestNoteTabDragPreviewTracksTargetAndClearsOffRow(t *testing.T) {
+	for _, pair := range [][2]int{{0, 2}, {2, 0}} {
+		a := dragTabsApp(t, 90)
+		from, target := dragTabColumn(t, a, pair[0]), dragTabColumn(t, a, pair[1])
+		baseline := a.notes.TabsText(90)
+		sendTabMouse(t, a, from, 0, tview.MouseLeftDown)
+		if a.notes.TabsText(90) != baseline {
+			t.Fatal("mouse down previewed before movement")
+		}
+		sendTabMouse(t, a, target, 0, tview.MouseMove)
+		frame := a.notes.TabsText(90)
+		if !strings.Contains(frame, helpers.ANSIRoleSearch) {
+			t.Fatal("hover missing placeholder")
+		}
+		// Another move back onto the source dims it without showing an insertion slot.
+		sendTabMouse(t, a, from, 0, tview.MouseMove)
+		if strings.Contains(a.notes.TabsText(90), helpers.ANSIRoleSearch) {
+			t.Fatal("self-hover retained target")
+		}
+		sendTabMouse(t, a, target, 0, tview.MouseMove)
+		sendTabMouse(t, a, target, 2, tview.MouseMove)
+		if strings.Contains(a.notes.TabsText(90), helpers.ANSIRoleSearch) {
+			t.Fatal("leaving row retained target")
+		}
+		sendTabMouse(t, a, target, 2, tview.MouseLeftUp)
+		if a.notes.TabsText(90) != baseline {
+			t.Fatal("invalid drop retained source dim or target placeholder")
+		}
+	}
+}
+
+func TestNoteTabDragPreviewClearsOnControlAndNativeRelease(t *testing.T) {
+	a := dragTabsApp(t, 30)
+	from := dragTabColumn(t, a, 0)
+	sendTabMouse(t, a, from, 0, tview.MouseLeftDown)
+	next := noteTabControlColumn(t, a, "next")
+	sendTabMouse(t, a, next, 0, tview.MouseMove)
+	target := dragTabColumn(t, a, 1)
+	sendTabMouse(t, a, target, 0, tview.MouseMove)
+	if !strings.Contains(a.notes.TabsText(30), helpers.ANSIRoleSearch) {
+		t.Fatal("scrolled target missing preview")
+	}
+	sendTabMouse(t, a, next, 0, tview.MouseMove)
+	if strings.Contains(a.notes.TabsText(30), helpers.ANSIRoleSearch) {
+		t.Fatal("control hover retained target")
+	}
+	x, y, _, _ := a.editor.GetInnerRect()
+	event := tcell.NewEventMouse(x+next, y, tcell.ButtonNone, 0)
+	event, _ = a.captureMouse(event, tview.MouseMove)
+	a.captureMouse(event, tview.MouseLeftUp)
+	if a.noteTabGesture.source != nil || strings.Contains(a.notes.TabsText(30), helpers.ANSIRoleSearch) {
+		t.Fatal("native invalid release retained preview")
+	}
+	// Restart and commit on a visible label, then ensure the native release path clears.
+	a = dragTabsApp(t, 90)
+	from, target = dragTabColumn(t, a, 0), dragTabColumn(t, a, 2)
+	sendTabMouse(t, a, from, 0, tview.MouseLeftDown)
+	sendTabMouse(t, a, target, 0, tview.MouseMove)
+	x, y, _, _ = a.editor.GetInnerRect()
+	event = tcell.NewEventMouse(x+target, y, tcell.ButtonNone, 0)
+	event, _ = a.captureMouse(event, tview.MouseMove)
+	a.captureMouse(event, tview.MouseLeftUp)
+	if a.noteTabGesture.source != nil || strings.Contains(a.notes.TabsText(90), helpers.ANSIRoleSearch) {
+		t.Fatal("native successful release retained preview")
+	}
+}
+
+func TestNoteTabDragPreviewRedrawsWidgetOnCancel(t *testing.T) {
+	a := dragTabsApp(t, 90)
+	a.body = tview.NewFlex()
+	a.sidebar = tview.NewTextView()
+	a.preview = tview.NewTextView()
+	a.commandBar = tview.NewTextView()
+	a.width, a.height = 92, 22
+	a.notes.PreviewHidden = true
+	settings.Inst().NotesApp.SidebarVisible = false
+	a.refresh()
+	baseline := a.editor.GetText(false)
+	from, target := dragTabColumn(t, a, 0), dragTabColumn(t, a, 2)
+	x, y, _, _ := a.editor.GetInnerRect()
+	send := func(col, row int, action tview.MouseAction) {
+		t.Helper()
+		event, _ := a.captureMouse(tcell.NewEventMouse(x+col, y+row, tcell.Button1, 0), action)
+		if event != nil {
+			t.Fatalf("action %v not consumed", action)
+		}
+	}
+	send(from, 0, tview.MouseLeftDown)
+	send(target, 0, tview.MouseMove)
+	if !strings.Contains(a.editor.GetText(false), "---") {
+		t.Fatal("held move did not repaint visible placeholder")
+	}
+	send(target, 2, tview.MouseMove)
+	if strings.Contains(a.editor.GetText(false), "---") {
+		t.Fatal("leaving row did not repaint cleared target")
+	}
+	send(target, 2, tview.MouseLeftUp)
+	if a.editor.GetText(false) != baseline {
+		t.Fatal("invalid release did not repaint undimmed source")
+	}
+	send(from, 0, tview.MouseLeftDown)
+	send(target, 0, tview.MouseMove)
+	if !strings.Contains(a.editor.GetText(false), "---") {
+		t.Fatal("second gesture missing visible placeholder")
+	}
+	// Escape is still buffered here. Clearing the widget cannot wait for decoding.
+	a.captureInput(tcell.NewEventKey(tcell.KeyEsc, 0, 0))
+	if a.editor.GetText(false) != baseline {
+		t.Fatal("buffered Escape did not immediately repaint cleared preview")
+	}
+	a.flushInputSequence()
 }
