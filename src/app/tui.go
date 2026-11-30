@@ -100,6 +100,7 @@ type terminalApp struct {
 	deleteNoteFolder       bool
 	openLinksModal         *tview.Modal
 	noteTabsList           *tview.List
+	noteTabGesture         noteTabGesture
 	root                   *tview.Flex
 	lastStatus             string
 	tabSelect              bool
@@ -586,6 +587,7 @@ func (a *terminalApp) captureInput(event *tcell.EventKey) *tcell.EventKey {
 	if event == nil {
 		return nil
 	}
+	a.cancelNoteTabGesture()
 	if a.consumeInputSequenceShortcut(event) {
 		return nil
 	}
@@ -594,6 +596,7 @@ func (a *terminalApp) captureInput(event *tcell.EventKey) *tcell.EventKey {
 
 // captureDecodedInput routes complete keys after terminal protocol decoding.
 func (a *terminalApp) captureDecodedInput(event *tcell.EventKey) *tcell.EventKey {
+	a.cancelNoteTabGesture()
 	if a.noteTabsList != nil {
 		if handler := a.noteTabsList.InputHandler(); handler != nil {
 			handler(event, func(tview.Primitive) {})
@@ -710,7 +713,13 @@ func (a *terminalApp) captureDecodedInput(event *tcell.EventKey) *tcell.EventKey
 }
 
 func (a *terminalApp) captureMouse(event *tcell.EventMouse, action tview.MouseAction) (*tcell.EventMouse, tview.MouseAction) {
-	if event == nil || a == nil || a.shuttingDown {
+	if event == nil || a == nil {
+		return event, action
+	}
+	if a.handleNoteTabGesture(event, action) {
+		return nil, action
+	}
+	if a.shuttingDown {
 		return event, action
 	}
 	if a.noteTabsList != nil {
@@ -1297,6 +1306,7 @@ func (a *terminalApp) switchAppTab(target view) {
 }
 
 func (a *terminalApp) switchAppTabWithMode(target view, closeTabSelect bool) {
+	a.cancelNoteTabGesture()
 	changed := a.view != target
 	if changed && a.view == viewTodo {
 		a.clearTodoMouseSelection()
@@ -2859,6 +2869,7 @@ func spellDictionarySettingsState(status notes.SpellDictionaryLoadStatus) string
 }
 
 func (a *terminalApp) refresh() {
+	a.validateNoteTabGesture()
 	applyGlobalBackgroundStyle()
 	a.applyWidgetBackgroundStyle()
 	if a.header != nil {
@@ -5307,6 +5318,7 @@ func (a *terminalApp) renderHelpOverlay(width int, height int) (string, []string
 		{keys: "R", desc: "rename current note"},
 	})...)
 	lines = append(lines, renderSection("Notes normal:", []helpEntry{
+		{keys: "gH / gL", desc: "move the active note tab left / right (normal mode); drag a tab title to reorder"},
 		{keys: "g< / g>", desc: "scroll note tabs left / right (normal mode); click [<] / [>] or use mouse wheel"},
 		{keys: "gN", desc: "open all note tabs; arrows select, Enter opens, Esc cancels"},
 		{keys: "i, a", desc: "enter insert mode at cursor or after cursor"},

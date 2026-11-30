@@ -8,6 +8,7 @@ import (
 )
 
 func (a *terminalApp) showNoteTabsList() {
+	a.cancelNoteTabGesture()
 	if a.notes == nil || len(a.notes.Tabs) == 0 || a.pagesRoot == nil {
 		return
 	}
