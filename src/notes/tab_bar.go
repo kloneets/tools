@@ -199,3 +199,50 @@ func (w *Workspace) renderTabBar(width int) string {
 	}
 	return left + " " + line + " " + right + picker
 }
+
+// MoveTab moves an existing editor to a final tab index without saving its text.
+func (w *Workspace) MoveTab(from, to int) bool {
+	if w == nil || from < 0 || to < 0 || from >= len(w.Tabs) || to >= len(w.Tabs) || from == to {
+		return false
+	}
+	active := w.ActiveEditor()
+	var last *Editor
+	if w.LastAccessedTab >= 0 && w.LastAccessedTab < len(w.Tabs) {
+		last = w.Tabs[w.LastAccessedTab]
+	}
+	moved := w.Tabs[from]
+	if from < to {
+		copy(w.Tabs[from:to], w.Tabs[from+1:to+1])
+	} else {
+		copy(w.Tabs[to+1:from+1], w.Tabs[to:from])
+	}
+	w.Tabs[to] = moved
+	w.CurrentTab, w.LastAccessedTab = -1, -1
+	for index, tab := range w.Tabs {
+		if tab == active {
+			w.CurrentTab = index
+		}
+		if last != nil && tab == last {
+			w.LastAccessedTab = index
+		}
+	}
+	w.tabBar.active = nil
+	w.refreshTree()
+	w.syncOpenSelectionToActive()
+	w.persistSession()
+	return true
+}
+
+// TabLabelIndexAtColumn uses the rendered title cells, excluding close buttons,
+// borders, separators and controls. Wide characters retain their cell widths.
+func (w *Workspace) TabLabelIndexAtColumn(col int) (int, bool) {
+	if w == nil {
+		return 0, false
+	}
+	for _, hit := range w.tabBar.hits {
+		if col > hit.start && col < hit.close-1 {
+			return hit.index, true
+		}
+	}
+	return 0, false
+}
