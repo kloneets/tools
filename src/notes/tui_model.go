@@ -4093,7 +4093,7 @@ func (w *Workspace) HelpText() string {
 		}
 		return "notes/visual: h j k l move | V line | :'<,'>s/pat/repl/gc replace | :mld/:mlu move selected lines | >/< indent | y yank | d/x delete | esc normal"
 	}
-	return "notes/normal: gH gL move tab | drag tab titles reorder | g< g> scroll tabs | gN open tabs | i insert | u undo | :mc/Ctrl+Alt+M multi-cursor | ctrl+g/:spell spelling | :mld/:mlu move line | >/< indent | r<char> replace | x delete | : command | /pat ?pat search | n next | N prev | :%s/pat/repl/g replace | R rename | ctrl+a sidebar"
+	return "notes/normal: gH gL move tab | drag tab titles: dashed drop preview | g< g> scroll tabs | gN open tabs | i insert | u undo | :mc/Ctrl+Alt+M multi-cursor | ctrl+g/:spell spelling | :mld/:mlu move line | >/< indent | r<char> replace | x delete | : command | /pat ?pat search | n next | N prev | :%s/pat/repl/g replace | R rename | ctrl+a sidebar"
 }
 
 func (w *Workspace) TakePendingOpenLinks() []string {

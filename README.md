@@ -151,7 +151,7 @@ The Notes view is the main Markdown workspace. It supports:
 - Optional spell checking with installable Hunspell dictionaries, underline markers for misspellings, and one shared custom word file.
 - Multiple open note tabs.
 - Mouse close buttons on note tabs.
-- Reorder open notes with normal-mode `gH` / `gL`, or drag a note tab title onto another title. Drag over `[<]` / `[>]` to scroll toward hidden tabs; dropping outside a title cancels. Reordering keeps the active note and its unsaved text intact and immediately saves the local tab order for the next session.
+- Reorder open notes with normal-mode `gH` / `gL`, or drag a note tab title onto another title. While dragging, the source tab dims and a highlighted dashed placeholder marks the hovered tab, with a left marker for a drop before it or a right marker for a drop after it. Drag over `[<]` / `[>]` to scroll toward hidden tabs; dropping outside a title cancels. Reordering keeps the active note and its unsaved text intact and immediately saves the local tab order for the next session.
 - Click `[<]` / `[>]` on the note tab row to scroll the visible tabs without switching notes; dimmed buttons mark the ends. Mouse wheel and normal-mode `g<` / `g>` also scroll tabs. Use the tab-list dropdown (or `gN` in normal mode) to select any open note. Closing a tab fills the available space with neighboring tabs.
 - Sidebar folder and note navigation.
 - Press `/` in the sidebar to fuzzy-filter note titles (case-insensitive, ordered characters). Search includes notes in collapsed folders, expands matching paths, and hides unrelated notes and folders. `n` / `N` moves between results; clear the search with `esc` after finishing input to restore the ordinary list and folder collapse state.

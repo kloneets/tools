@@ -22,13 +22,14 @@ func (w *Workspace) TakePendingTabList() bool {
 }
 
 type tabBarState struct {
-	start, width, end, picker int
-	count, current            int
-	labels                    string
-	active                    *Editor
-	hits                      []tabBarHit
-	controls                  []tabBarControl
-	first                     *Editor
+	start, width, end, picker    int
+	count, current               int
+	labels                       string
+	active                       *Editor
+	hits                         []tabBarHit
+	controls                     []tabBarControl
+	first                        *Editor
+	previewSource, previewTarget *Editor
 }
 
 // SelectTab uses the same navigation path as clicking a note tab.
@@ -76,6 +77,7 @@ func (w *Workspace) renderTabBar(width int) string {
 		return ""
 	}
 	b := &w.tabBar
+	source, target := w.tabDragPreviewIndices()
 	oldWidth, oldActive := b.width, b.active
 	removed := len(w.Tabs) < b.count
 	if removed && b.first != nil {
@@ -145,6 +147,15 @@ func (w *Workspace) renderTabBar(width int) string {
 			label := "[" + title + " x]"
 			if i == w.CurrentTab {
 				label = helpers.ANSIRoleActiveTab + "[" + title + " " + helpers.ANSIRoleActiveTabClose + "x" + helpers.ANSIRoleActiveTab + "]\x1b[0m"
+			}
+			if i == source {
+				label = helpers.ANSI(helpers.ANSIDim, "["+title+" x]")
+			} else if i == target {
+				placeholder := strings.Repeat("-", n-1) + "|"
+				if source > target {
+					placeholder = "|" + strings.Repeat("-", n-1)
+				}
+				label = helpers.ANSI(helpers.ANSIRoleSearch, placeholder)
 			}
 			out.WriteString(label)
 			used += n
@@ -245,4 +256,45 @@ func (w *Workspace) TabLabelIndexAtColumn(col int) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// SetTabDragPreview decorates the existing layout without changing tab order,
+// selection, editor buffers or the persisted session. A nil target dims only
+// the source, as on self-hover, controls or invalid drop positions.
+func (w *Workspace) SetTabDragPreview(source, target *Editor) {
+	if w == nil {
+		return
+	}
+	w.tabBar.previewSource, w.tabBar.previewTarget = source, target
+	w.tabDragPreviewIndices()
+}
+
+func (w *Workspace) ClearTabDragPreview() bool {
+	if w == nil {
+		return false
+	}
+	changed := w.tabBar.previewSource != nil || w.tabBar.previewTarget != nil
+	w.tabBar.previewSource, w.tabBar.previewTarget = nil, nil
+	return changed
+}
+
+func (w *Workspace) tabDragPreviewIndices() (int, int) {
+	source, target := -1, -1
+	for index, tab := range w.Tabs {
+		if tab != nil && tab == w.tabBar.previewSource {
+			source = index
+		}
+		if tab != nil && tab == w.tabBar.previewTarget {
+			target = index
+		}
+	}
+	if source < 0 {
+		w.ClearTabDragPreview()
+		return -1, -1
+	}
+	if target < 0 || target == source {
+		w.tabBar.previewTarget = nil
+		target = -1
+	}
+	return source, target
 }
