@@ -821,6 +821,9 @@ func (a *terminalApp) captureMouse(event *tcell.EventMouse, action tview.MouseAc
 			}
 			return nil, action
 		}
+		if action == tview.MouseLeftDown && a.notes.IsTabCloseAtColumn(col) {
+			return nil, action
+		}
 		if action == tview.MouseLeftClick {
 			if a.notes.CloseTabAtColumn(col) {
 				a.notesMouseDragging = false
@@ -5304,7 +5307,7 @@ func (a *terminalApp) renderHelpOverlay(width int, height int) (string, []string
 		{keys: "R", desc: "rename current note"},
 	})...)
 	lines = append(lines, renderSection("Notes normal:", []helpEntry{
-		{keys: "g< / g>", desc: "scroll note tabs left / right (normal mode)"},
+		{keys: "g< / g>", desc: "scroll note tabs left / right (normal mode); click [<] / [>] or use mouse wheel"},
 		{keys: "gN", desc: "open all note tabs; arrows select, Enter opens, Esc cancels"},
 		{keys: "i, a", desc: "enter insert mode at cursor or after cursor"},
 		{keys: "o, O", desc: "open a new line below or above"},

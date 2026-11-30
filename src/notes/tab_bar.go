@@ -10,6 +10,11 @@ import (
 
 type tabBarHit struct{ start, end, close, index int }
 
+type tabBarControl struct {
+	start, end int
+	name       string
+}
+
 func (w *Workspace) TakePendingTabList() bool {
 	requested := w.pendingTabList
 	w.pendingTabList = false
@@ -22,6 +27,8 @@ type tabBarState struct {
 	labels                    string
 	active                    *Editor
 	hits                      []tabBarHit
+	controls                  []tabBarControl
+	first                     *Editor
 }
 
 // SelectTab uses the same navigation path as clicking a note tab.
@@ -56,14 +63,10 @@ func (w *Workspace) TabBarControlAtColumn(col int) string {
 	if w == nil || col < 0 || col >= w.tabBar.width || len(w.Tabs) == 0 {
 		return ""
 	}
-	if col >= w.tabBar.picker {
-		return "list"
-	}
-	if col < 2 && w.tabBar.start > 0 {
-		return "previous"
-	}
-	if col >= w.tabBar.picker-2 && w.tabBar.end < len(w.Tabs) {
-		return "next"
+	for _, control := range w.tabBar.controls {
+		if col >= control.start && col < control.end {
+			return control.name
+		}
 	}
 	return ""
 }
@@ -74,6 +77,15 @@ func (w *Workspace) renderTabBar(width int) string {
 	}
 	b := &w.tabBar
 	oldWidth, oldActive := b.width, b.active
+	removed := len(w.Tabs) < b.count
+	if removed && b.first != nil {
+		for index, tab := range w.Tabs {
+			if tab == b.first {
+				b.start = index
+				break
+			}
+		}
+	}
 	var labels strings.Builder
 	for i, tab := range w.Tabs {
 		labels.WriteString(noteTabLabel(i, tab))
@@ -84,20 +96,23 @@ func (w *Workspace) renderTabBar(width int) string {
 	b.count, b.current = len(w.Tabs), w.CurrentTab
 	b.width = max(0, width)
 	b.hits = nil
+	b.controls = nil
 	if len(w.Tabs) == 0 {
 		b.start, b.end, b.picker = 0, 0, b.width
-		b.active = nil
+		b.active, b.first = nil, nil
 		return runewidth.Truncate("No open notes", b.width, "")
 	}
 	b.active = w.ActiveEditor()
 	picker := fmt.Sprintf("▾ %d", len(w.Tabs))
 	pickerWidth := runewidth.StringWidth(picker)
-	b.picker = max(0, width-pickerWidth)
-	budget := width - pickerWidth - 4
+	b.picker = max(0, b.width-pickerWidth)
+	budget := b.width - pickerWidth - 8
 	if budget < 4 {
 		b.end = b.start
 		b.picker = 0
-		return runewidth.Truncate(picker, b.width, "")
+		line := runewidth.Truncate(picker, b.width, "")
+		b.controls = []tabBarControl{{start: 0, end: runewidth.StringWidth(line), name: "list"}}
+		return line
 	}
 	b.start = min(max(0, b.start), len(w.Tabs)-1)
 	build := func(start int) (string, []tabBarHit, int) {
@@ -126,7 +141,7 @@ func (w *Workspace) renderTabBar(width int) string {
 				out.WriteByte(' ')
 				used++
 			}
-			hits = append(hits, tabBarHit{start: 2 + used, end: 2 + used + n, close: 2 + used + n - 2, index: i})
+			hits = append(hits, tabBarHit{start: 4 + used, end: 4 + used + n, close: 4 + used + n - 2, index: i})
 			label := "[" + title + " x]"
 			if i == w.CurrentTab {
 				label = helpers.ANSIRoleActiveTab + "[" + title + " " + helpers.ANSIRoleActiveTabClose + "x" + helpers.ANSIRoleActiveTab + "]\x1b[0m"
@@ -139,7 +154,7 @@ func (w *Workspace) renderTabBar(width int) string {
 		return out.String(), hits, end
 	}
 	line, hits, end := build(b.start)
-	if changed || oldWidth != width || oldActive != b.active {
+	if (!removed && changed) || oldWidth != width || oldActive != b.active {
 		if w.CurrentTab < b.start {
 			b.start = w.CurrentTab
 		}
@@ -149,13 +164,38 @@ func (w *Workspace) renderTabBar(width int) string {
 		}
 		line, hits, end = build(b.start)
 	}
-	b.hits, b.end = hits, end
-	left, right := "  ", "  "
-	if b.start > 0 {
-		left = "‹ "
+	// Removal first fills the viewport from the following tabs. At the end,
+	// use spare space for whole preceding tabs instead of leaving avoidable gaps.
+	fullWidth := func(start, end int) int {
+		used := 0
+		for i := start; i < end; i++ {
+			if i > start {
+				used++
+			}
+			used += runewidth.StringWidth(helpers.SanitizeSingleLine(noteTabLabel(i, w.Tabs[i]))) + 4
+		}
+		return used
 	}
-	if end < len(w.Tabs) {
-		right = "› "
+	if fullWidth(0, len(w.Tabs)) <= budget {
+		b.start = 0
+	} else if removed && end == len(w.Tabs) {
+		for b.start > 0 && fullWidth(b.start-1, len(w.Tabs)) <= budget {
+			b.start--
+		}
 	}
-	return left + line + right + picker
+	line, hits, end = build(b.start)
+	b.hits, b.end, b.first = hits, end, w.Tabs[b.start]
+	b.controls = []tabBarControl{
+		{start: 0, end: 3, name: "previous"},
+		{start: 4 + budget + 1, end: 4 + budget + 4, name: "next"},
+		{start: b.picker, end: b.width, name: "list"},
+	}
+	left, right := "[<]", "[>]"
+	if b.start == 0 {
+		left = helpers.ANSI(helpers.ANSIDim, left)
+	}
+	if end == len(w.Tabs) {
+		right = helpers.ANSI(helpers.ANSIDim, right)
+	}
+	return left + " " + line + " " + right + picker
 }

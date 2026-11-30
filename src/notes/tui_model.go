@@ -1680,6 +1680,9 @@ func (w *Workspace) normalizeTabSelectionAfterRemoval(removed int) {
 	if w == nil {
 		return
 	}
+	if removed >= 0 && removed < w.tabBar.start {
+		w.tabBar.start--
+	}
 	if len(w.Tabs) == 0 {
 		w.CurrentTab = -1
 		w.LastAccessedTab = -1
@@ -4520,6 +4523,12 @@ func (w *Workspace) tabIndexAtColumn(col int) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// IsTabCloseAtColumn identifies a close button without changing the active note.
+func (w *Workspace) IsTabCloseAtColumn(col int) bool {
+	_, ok := w.tabCloseIndexAtColumn(col)
+	return ok
 }
 
 func (w *Workspace) CloseTabAtColumn(col int) bool {
